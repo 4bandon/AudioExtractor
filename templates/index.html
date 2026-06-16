@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro Audio Extractor</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f7f6;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        .container {
+            background-color: white;
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 450px;
+            transition: all 0.3s ease;
+        }
+        h2 { color: #333; margin-top: 0; margin-bottom: 5px; text-align: center;}
+        p { color: #666; margin-bottom: 25px; font-size: 14px; text-align: center;}
+        
+        .upload-form { display: flex; flex-direction: column; gap: 15px; }
+        
+        /* --- NEW: Drag and Drop Zone CSS --- */
+        .drop-zone {
+            border: 2px dashed #007bff;
+            border-radius: 8px;
+            padding: 30px;
+            text-align: center;
+            background-color: #f8fbff;
+            cursor: pointer;
+            transition: background-color 0.3s, border-color 0.3s;
+        }
+        .drop-zone.dragover {
+            background-color: #e2efff;
+            border-color: #0056b3;
+        }
+        .drop-zone p { margin: 0; font-weight: bold; color: #007bff; }
+        .drop-zone span { font-size: 12px; color: #666; font-weight: normal; }
+        
+        /* Hide the default file input entirely */
+        #file-input { display: none; }
+        
+        /* File List & Error Messages */
+        #file-list { font-size: 13px; color: #333; text-align: left; max-height: 80px; overflow-y: auto;}
+        #error-msg { color: #dc3545; font-size: 13px; font-weight: bold; text-align: center; display: none; margin-top: -10px;}
+
+        /* Settings Grid (from previous step) */
+        .settings-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            background: #f9f9f9;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #eee;
+        }
+        .setting-group { display: flex; flex-direction: column; gap: 5px; text-align: left;}
+        label { font-size: 12px; font-weight: bold; color: #555; }
+        select, input[type="text"] {
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+        
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 12px;
+            font-size: 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+        button:hover { background-color: #0056b3; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+
+        /* --- NEW: Loading Spinner CSS --- */
+        #loading-screen {
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+        .spinner {
+            border: 5px solid #f3f3f3;
+            border-top: 5px solid #007bff;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px auto;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+    </style>
+</head>
+<body>
+
+<div class="container" id="main-container">
+    <h2>Pro Audio Extractor</h2>
+    <p>Extract audio to MP3, WAV, or OGG.</p>
+    
+    <form class="upload-form" id="extract-form" action="/extract" method="post" enctype="multipart/form-data">
+        
+        <div class="drop-zone" id="drop-zone">
+            <p>Drag & Drop Videos Here</p>
+            <span>or click to browse</span>
+        </div>
+        
+        <input type="file" id="file-input" name="video_file" accept="video/*" multiple required>
+        
+        <div id="file-list"></div>
+        <div id="error-msg"></div>
+        
+        <div class="settings-grid">
+            <div class="setting-group">
+                <label>Format</label>
+                <select name="format">
+                    <option value="mp3">MP3 (Standard)</option>
+                    <option value="wav">WAV (Lossless)</option>
+                    <option value="ogg">OGG</option>
+                </select>
+            </div>
+            <div class="setting-group">
+                <label>Bitrate (MP3/OGG)</label>
+                <select name="bitrate">
+                    <option value="128k">128 kbps (Small)</option>
+                    <option value="192k" selected>192 kbps (Good)</option>
+                    <option value="320k">320 kbps (Best)</option>
+                </select>
+            </div>
+            <div class="setting-group">
+                <label>Start Time (Sec or MM:SS)</label>
+                <input type="text" name="start_time" placeholder="e.g. 00:15">
+            </div>
+            <div class="setting-group">
+                <label>End Time (Sec or MM:SS)</label>
+                <input type="text" name="end_time" placeholder="e.g. 01:30">
+            </div>
+        </div>
+
+        <button type="submit" id="submit-btn" disabled>Extract Audio</button>
+    </form>
+</div>
+
+<div class="container" id="loading-screen">
+    <div class="spinner"></div>
+    <h2 style="color: #007bff;">Processing Video...</h2>
+    <p>Please don't close this tab. The download will start automatically when finished.</p>
+</div>
+
+<script>
+    // --- JavaScript Logic ---
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const fileListDisplay = document.getElementById('file-list');
+    const errorMsg = document.getElementById('error-msg');
+    const submitBtn = document.getElementById('submit-btn');
+    const extractForm = document.getElementById('extract-form');
+    const mainContainer = document.getElementById('main-container');
+    const loadingScreen = document.getElementById('loading-screen');
+
+    const MAX_SIZE_MB = 100;
+    const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024;
+
+    // 1. Make the drop zone click open the file browser
+    dropZone.addEventListener('click', () => fileInput.click());
+
+    // 2. Handle Drag Events (changing colors when hovering)
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('dragover');
+    });
+    dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('dragover');
+    });
+
+    // 3. Handle Dropping Files
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('dragover');
+        
+        // Grab the files from the drop event and push them into the hidden file input
+        if (e.dataTransfer.files.length > 0) {
+            fileInput.files = e.dataTransfer.files;
+            handleFiles(fileInput.files);
+        }
+    });
+
+    // 4. Handle standard file browser selection
+    fileInput.addEventListener('change', () => {
+        handleFiles(fileInput.files);
+    });
+
+    // 5. File Validation and UI Update
+    function handleFiles(files) {
+        errorMsg.style.display = 'none';
+        fileListDisplay.innerHTML = '';
+        let totalSize = 0;
+        let fileNames = [];
+
+        for (let i = 0; i < files.length; i++) {
+            totalSize += files[i].size;
+            fileNames.push(`📄 ${files[i].name} (${(files[i].size / (1024 * 1024)).toFixed(1)} MB)`);
+        }
+
+        // Check against the 100MB limit
+        if (totalSize > MAX_SIZE_BYTES) {
+            errorMsg.innerText = `Error: Total size exceeds ${MAX_SIZE_MB}MB limit. Please select smaller or fewer files.`;
+            errorMsg.style.display = 'block';
+            submitBtn.disabled = true;
+            fileInput.value = ''; // Clear the input
+            return;
+        }
+
+        // If files are valid, show them and enable the button
+        if (files.length > 0) {
+            fileListDisplay.innerHTML = fileNames.join('<br>');
+            submitBtn.disabled = false;
+        } else {
+            submitBtn.disabled = true;
+        }
+    }
+
+    // 6. Handle the Form Submission (Show the loading spinner)
+    extractForm.addEventListener('submit', (e) => {
+        // We don't preventDefault here because we actually DO want the form to submit to Python.
+        // We just swap the visual containers quickly before the browser sends the data.
+        mainContainer.style.display = 'none';
+        loadingScreen.style.display = 'block';
+        
+        // Note: Once the file downloads, the browser stays on the same page. 
+        // For a seamless experience, we reload the page after a slight delay so the user can do another one.
+        setTimeout(() => {
+            window.addEventListener('focus', () => {
+                window.location.reload();
+            }, { once: true });
+        }, 2000);
+    });
+</script>
+
+</body>
+</html>
